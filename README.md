@@ -14,6 +14,7 @@ This plugin brings your Ruuvi environment sensors into Apple HomeKit, providing 
 * **Two Data Sources:** Receive data locally via **Bluetooth (BLE)** or over the network using **Ruuvi Gateway Webhooks**. You can even use both simultaneously!
 * **All Formats Supported:** Automatically parses Format 3 (RAWv1), Format 5 (RAWv2), Format 0xE1 (Extended Long Range), and **Encrypted Format 8** (Requires your device-specific decryption key).
 * **Eve App History:** Integrated `fakegato-history` to log and display historical temperature and humidity data.
+* **MQTT Publishing (optional):** Publish every measurement to an MQTT server for logging, Home Assistant, Node-RED or Grafana.
 * **Dynamic Platform:** Adds and removes sensors seamlessly through the Homebridge UI without requiring manual config file edits.
 
 ## Prerequisites
@@ -151,6 +152,37 @@ print("Ruuvi Gateway Simulator started!");
 - The script automatically filters and forwards all detected RuuviTags.
 - Multiple Shelly devices can be used simultaneously for better coverage.
 
+## MQTT Publishing (Optional)
+
+The plugin can publish every parsed measurement to an MQTT server, so that other tools can log or react to it. Nothing is controlled through MQTT and nothing is read from the server.
+
+1. Enable **MQTT Publishing** in the plugin settings.
+2. Set the **Server address**, e.g. `mqtt://192.168.1.10:1883`, and a username and password if your server needs them.
+3. Optionally change the **Base topic** (default `ruuvi`) and the **Minimum seconds between publishes per tag** (default `10`, because Bluetooth tags broadcast about once a second).
+
+Every topic is retained, so a client that connects later gets the last value at once. Payloads are JSON: `21.5`, `true`, `"sauna"`, or `null` when the value is unknown.
+
+| Topic | Payload |
+|---|---|
+| `ruuvi/availability` | `online`, or `offline` when the plugin stops or loses the server |
+| `ruuvi/<MAC>/state` | One JSON object with all values below plus `time` (ISO 8601) |
+| `ruuvi/<MAC>/name`, `mac` | The tag's configured name and MAC address |
+| `ruuvi/<MAC>/temperature`, `humidity`, `pressure` | °C, %RH and hPa |
+| `ruuvi/<MAC>/batteryVoltage`, `batteryLevel`, `lowBattery` | mV, %, and whether the level is below 20 % (null for formats without battery data) |
+| `ruuvi/<MAC>/dataFormat` | The Ruuvi data format of the measurement (3, 5, 8 or 225) |
+
+`<MAC>` is the tag's MAC address without colons, e.g. `C4C6B4212A7A`. Values that did not change are not repeated.
+
+Example `config.json` section:
+```json
+"mqtt": {
+  "enabled": true,
+  "url": "mqtt://192.168.1.10:1883",
+  "topic": "ruuvi",
+  "intervalSeconds": 10
+}
+```
+
 ---
 
 ---
@@ -165,6 +197,7 @@ Tämä liitännäinen tuo Ruuvin ympäristöanturit Apple Koti -sovellukseen (Ho
 * **Kaksi tiedonkeruutapaa:** Vastaanota dataa paikallisesti **Bluetoothin (BLE)** kautta tai verkon yli **Ruuvi Gatewayn Webhookilla**. Voit käyttää myös molempia yhtaikaa!
 * **Tuki kaikille dataformaateille:** Tunnistaa automaattisesti formaatit 3 (RAWv1), 5 (RAWv2), 0xE1 (Extended) sekä **salatun formaatti 8:n** (vaatii laitekohtaisen purkuavaimen).
 * **Eve-historia:** Sisäänrakennettu `fakegato-history` tallentaa lämpötila- ja kosteushistorian Eve-älykotisovellusta varten.
+* **MQTT-julkaisu (valinnainen):** Julkaise kaikki mittaukset MQTT-palvelimelle esimerkiksi lokitusta, Home Assistantia, Node-REDiä tai Grafanaa varten.
 * **Dynaaminen alusta:** Antureiden lisääminen ja poistaminen onnistuu helposti Homebridgen käyttöliittymästä ilman manuaalista konfiguraatiotiedostojen muokkausta.
 
 ## Vaatimukset
@@ -301,4 +334,14 @@ print("Ruuvi Gateway -simulaattori käynnistetty!");
 - Skripti käyttää passiivista `Subscribe`-metodia kokonaisen uuden skannerin käynnistämisen sijaan. Tämä poistaa Shellyn prosessorin ylikuumenemis- ja kaatumisongelmat täysin.
 - Skripti välittää automaattisesti kaikki löytämänsä RuuviTagit.
 - Voit käyttää useita Shelly-laitteita samanaikaisesti parantaaksesi Bluetooth-kattavuutta kotonasi.
+
+## MQTT-julkaisu (valinnainen)
+
+Liitännäinen voi julkaista jokaisen tulkitun mittauksen MQTT-palvelimelle, jolloin muut työkalut voivat tallentaa niitä tai reagoida niihin. MQTT:n kautta ei ohjata mitään eikä palvelimelta lueta mitään.
+
+1. Ota **MQTT Publishing** käyttöön liitännäisen asetuksista.
+2. Anna palvelimen osoite, esim. `mqtt://192.168.1.10:1883`, sekä käyttäjätunnus ja salasana, jos palvelin vaatii ne.
+3. Voit halutessasi vaihtaa aiheen alun (oletus `ruuvi`) ja tagikohtaisen vähimmäisvälin sekunteina (oletus `10`, koska Bluetooth-tagit lähettävät noin kerran sekunnissa).
+
+Kaikki aiheet julkaistaan retained-tilassa, joten myöhemmin yhdistävä asiakas saa viimeisimmät arvot heti. Aiheet ovat muotoa `ruuvi/<MAC ilman kaksoispisteitä>/temperature`, `humidity`, `pressure`, `batteryVoltage`, `batteryLevel`, `lowBattery`, `dataFormat`, `name` ja `mac`, ja lisäksi `state` sisältää kaikki arvot yhtenä JSON-oliona aikaleiman kera. `ruuvi/availability` kertoo, onko liitännäinen yhteydessä palvelimeen. Englanninkielisessä osiossa on täydellinen taulukko.
 ```

@@ -8,6 +8,13 @@ export interface RuuviMeasurement {
   batteryVoltage?: number;
 }
 
+/**
+ * Battery level in percent from the voltage in millivolts: 2500 mV is empty, 3000 mV is full.
+ */
+export function batteryLevelFromVoltage(millivolts: number): number {
+  return Math.max(0, Math.min(100, ((millivolts - 2500) / 500) * 100));
+}
+
 // --- FORMAATTI 3 (RAWv1) ---
 function parseFormat3(payload: string): RuuviMeasurement | null {
   if (payload.length < 28) {

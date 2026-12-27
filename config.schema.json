@@ -32,6 +32,45 @@
           }
         }
       },
+      "mqtt": {
+        "title": "MQTT Publishing",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "title": "Publish measurements to an MQTT server",
+            "type": "boolean",
+            "default": false
+          },
+          "url": {
+            "title": "Server address (e.g. mqtt://192.168.1.10:1883)",
+            "type": "string",
+            "placeholder": "mqtt://192.168.1.10:1883",
+            "description": "Starts with mqtt://, mqtts://, ws:// or wss://."
+          },
+          "username": {
+            "title": "Username (optional)",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password (optional)",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Base topic",
+            "type": "string",
+            "default": "ruuvi",
+            "description": "Measurements are published under <base topic>/<MAC without colons>/, retained."
+          },
+          "intervalSeconds": {
+            "title": "Minimum seconds between publishes per tag",
+            "type": "integer",
+            "default": 10,
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "Bluetooth tags broadcast about once a second. 0 publishes every measurement."
+          }
+        }
+      },
       "tags": {
         "title": "Configured RuuviTags",
         "type": "array",

@@ -43,7 +43,8 @@
   "dependencies": {
     "@abandonware/noble": "^1.9.2-22",
     "fakegato-history": "^0.6.2",
-    "homebridge-lib": "^8.0.1"
+    "homebridge-lib": "^8.0.1",
+    "mqtt": "^5.18.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

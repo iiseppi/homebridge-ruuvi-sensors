@@ -1,6 +1,6 @@
 import { Service, PlatformAccessory } from 'homebridge';
 import { RuuviSensorsPlatform } from './platform.js';
-import { parseRuuviPayload } from './ruuviParser.js'; 
+import { batteryLevelFromVoltage, parseRuuviPayload } from './ruuviParser.js'; 
 
 // KORJAUS: Käytetään ts-expect-erroria linterin vaatimuksesta
 // @ts-expect-error - fakegato-history lacks official typescript definitions
@@ -65,7 +65,7 @@ export class RuuviPlatformAccessory {
       this.humidityService.updateCharacteristic(this.platform.Characteristic.CurrentRelativeHumidity, parsedData.humidity);
 
       if (parsedData.batteryVoltage) {
-        const batteryLevel = Math.max(0, Math.min(100, ((parsedData.batteryVoltage - 2500) / 500) * 100));
+        const batteryLevel = batteryLevelFromVoltage(parsedData.batteryVoltage);
         this.batteryService.updateCharacteristic(this.platform.Characteristic.BatteryLevel, batteryLevel);
         
         const lowBatteryStatus = batteryLevel < 20 
@@ -80,6 +80,8 @@ export class RuuviPlatformAccessory {
         humidity: parsedData.humidity,
         pressure: parsedData.pressure || 0,
       });
+
+      this.platform.mqtt?.publishMeasurement(this.accessory.context.device, parsedData);
 
     } catch (error) {
       this.platform.log.error(`[${this.accessory.displayName}] Data processing error:`, error);

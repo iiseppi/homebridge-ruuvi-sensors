@@ -2,6 +2,7 @@ import { API, DynamicPlatformPlugin, Logger, PlatformAccessory, PlatformConfig, 
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 import * as http from 'http';
 import { RuuviPlatformAccessory } from './platformAccessory.js';
+import { RuuviMqttPublisher, type MqttConfig } from './mqttPublisher.js';
 import * as noble from '@abandonware/noble';
 
 interface RuuviTagConfig {
@@ -32,6 +33,8 @@ export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
   public readonly Characteristic: typeof Characteristic;
   public readonly accessories: Map<string, PlatformAccessory> = new Map();
   private readonly accessoryHandlers: Map<string, RuuviPlatformAccessory> = new Map();
+  /** Set only when MQTT publishing is enabled in the config. */
+  public readonly mqtt?: RuuviMqttPublisher;
 
   constructor(
     public readonly log: Logger,
@@ -43,8 +46,14 @@ export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
 
     this.log.debug('Finished initializing platform:', this.config.name);
 
+    const mqttConfig = this.config.mqtt as MqttConfig | undefined;
+    if (mqttConfig?.enabled) {
+      this.mqtt = new RuuviMqttPublisher(mqttConfig, this.log);
+    }
+
     this.api.on('didFinishLaunching', () => {
       this.cleanupOrphanedAccessories();
+      this.mqtt?.start();
 
       // Initialize Fakegato and services immediately for all cached accessories
       for (const accessory of this.accessories.values()) {
@@ -61,6 +70,10 @@ export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
       if (this.config.bluetooth && this.config.bluetooth.enabled) {
         this.setupBluetooth();
       }
+    });
+
+    this.api.on('shutdown', () => {
+      void this.mqtt?.stop();
     });
   }
 
