@@ -27,6 +27,22 @@ interface GatewayPayload {
   };
 }
 
+/**
+ * Normalizes a MAC address to the form AA:BB:CC:DD:EE:FF so that the same tag is
+ * recognized whichever way a data source or the config spells it: lower case,
+ * without separators, with dashes, or with a trailing BLE address type such as
+ * "aa:bb:cc:dd:ee:ff 1" as some Shelly firmware versions report it.
+ * Anything that does not contain exactly 12 hex digits is returned upper-cased as is.
+ */
+export function normalizeMac(mac: string): string {
+  const candidate = mac.trim().toUpperCase().replace(/\s+[0-9]$/, '');
+  const digits = candidate.replace(/[^0-9A-F]/g, '');
+  if (digits.length !== 12) {
+    return candidate;
+  }
+  return digits.match(/.{2}/g)!.join(':');
+}
+
 export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
   public readonly Characteristic: typeof Characteristic;
@@ -48,7 +64,7 @@ export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
 
       // Initialize Fakegato and services immediately for all cached accessories
       for (const accessory of this.accessories.values()) {
-        const mac = accessory.context.device.mac.toUpperCase();
+        const mac = normalizeMac(accessory.context.device.mac);
         if (!this.accessoryHandlers.has(mac)) {
           this.accessoryHandlers.set(mac, new RuuviPlatformAccessory(this, accessory));
         }
@@ -66,7 +82,7 @@ export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
 
   configureAccessory(accessory: PlatformAccessory) {
     this.log.info('Loading accessory from cache:', accessory.displayName);
-    const mac = accessory.context.device?.mac?.toUpperCase();
+    const mac = accessory.context.device?.mac ? normalizeMac(accessory.context.device.mac) : undefined;
     if (mac) {
       this.accessories.set(mac, accessory);
     } else {
@@ -77,7 +93,7 @@ export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
 
   cleanupOrphanedAccessories() {
     const configuredTags = (this.config.tags || []) as RuuviTagConfig[];
-    const configuredMacs = configuredTags.map((t) => t.mac.toUpperCase());
+    const configuredMacs = configuredTags.map((t) => normalizeMac(t.mac));
 
     for (const [mac, accessory] of this.accessories.entries()) {
       if (mac.startsWith('UNKNOWN_') || !configuredMacs.includes(mac)) {
@@ -152,7 +168,7 @@ export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
 
               for (const [mac, tagData] of Object.entries(payload.data.tags)) {
                 const rawHexData = tagData.data;
-                this.processRuuviData(mac.toUpperCase(), rawHexData);
+                this.processRuuviData(mac, rawHexData);
               }
             } else {
               this.log.warn('Webhook payload received, but it did not contain any Ruuvi tags');
@@ -180,9 +196,9 @@ export class RuuviSensorsPlatform implements DynamicPlatformPlugin {
   }
 
   processRuuviData(mac: string, rawHexData: string) {
-    const formattedMac = mac.toUpperCase();
+    const formattedMac = normalizeMac(mac);
     const configuredTags = (this.config.tags || []) as RuuviTagConfig[];
-    const deviceConfig = configuredTags.find((t) => t.mac.toUpperCase() === formattedMac);
+    const deviceConfig = configuredTags.find((t) => normalizeMac(t.mac) === formattedMac);
 
     if (!deviceConfig) {
       return;

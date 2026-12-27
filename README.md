@@ -83,71 +83,102 @@ Examples:
 const CONFIG = {
   // IMPORTANT: Replace with your Homebridge server's IP address and Webhook port.
   // NOTE: This is NOT your Homebridge UI port (e.g., 8581).
+  // It is the specific "Webhook Port" you set in this plugin's settings.
   // Format: "http://[YOUR_HOMEBRIDGE_IP]:[WEBHOOK_PORT]"
-  webhookUrl: "http://192.168.1.100:7777", 
-  
-  // How often to send telemetry data to Homebridge (in milliseconds).
-  sendIntervalMs: 10000 
+  webhookUrl: "http://192.168.1.100:8080",
+
+  // How often to send data to Homebridge (in milliseconds). 10000 = 10 seconds.
+  sendIntervalMs: 10000,
 };
 // ====================================================================
 
 let tagCache = {};
 
-// Fast binary to hex conversion
+// Binary string to upper-case hex
 function b2h(data) {
   let res = "";
   for (let i = 0; i < data.length; i++) {
     let hex = data.charCodeAt(i).toString(16);
-    if (hex.length === 1) hex = "0" + hex;
-    res += hex.toUpperCase();
+    if (hex.length === 1) {
+      hex = "0" + hex;
+    }
+    res += hex;
   }
-  return res;
+  return res.toUpperCase();
 }
 
-// BLE Scanner callback
+// BLE scanner callback
 function scanCb(event, result) {
-  if (event !== BLE.Scanner.SCAN_RESULT || !result.advData) return;
-
-  let hexData = b2h(result.advData).toUpperCase();
-
-  // Bulletproof search: Look for Ruuvi's manufacturer ID in the raw data
-  if (hexData.indexOf("FF9904") !== -1 || hexData.indexOf("9904") !== -1) {
-    let mac = result.addr.toUpperCase();
-    tagCache[mac] = {
-      "rssi": result.rssi,
-      "data": hexData
-    };
-    print("-> Picked up RuuviTag: ", mac, " | RSSI: ", result.rssi);
+  if (event !== BLE.Scanner.SCAN_RESULT || !result.advData) {
+    return;
   }
+
+  // Manufacturer-specific data only. Ruuvi's company id 0x0499 is sent
+  // little-endian, so the data starts with the bytes 99 04.
+  let mfd = BLE.GAP.ParseManufacturerData(result.advData);
+  if (typeof mfd !== "string" || mfd.length < 3) {
+    return;
+  }
+  if (mfd.charCodeAt(0) !== 0x99 || mfd.charCodeAt(1) !== 0x04) {
+    return;
+  }
+
+  // Shelly may report the address as "aa:bb:cc:dd:ee:ff 1" (address + type).
+  // Keep only the address so it matches the MAC configured in Homebridge.
+  let mac = result.addr.slice(0, 17).toUpperCase();
+  tagCache[mac] = {
+    "rssi": result.rssi,
+    "data": b2h(mfd),
+  };
 }
 
-// Data sender function
+// Data sender
 function sendData() {
   let tagKeys = Object.keys(tagCache);
   if (tagKeys.length === 0) {
-    print("10 seconds elapsed. Waiting for Ruuvi broadcasts...");
+    print("No RuuviTags heard in the last interval. Waiting...");
     return;
   }
 
   let payload = { "data": { "tags": tagCache } };
-  print("Sending HTTP POST: " + tagKeys.length + " RuuviTag(s)...");
+  tagCache = {};
 
   Shelly.call(
-    "HTTP.POST", 
-    { url: CONFIG.webhookUrl, body: JSON.stringify(payload), headers: { "Content-Type": "application/json" } }
+    "HTTP.POST",
+    { url: CONFIG.webhookUrl, body: JSON.stringify(payload), content_type: "application/json", timeout: 5 },
+    function (res, errCode, errMsg) {
+      if (errCode !== 0) {
+        print("Webhook POST failed: ", errCode, " ", errMsg);
+        return;
+      }
+      print("Sent ", tagKeys.length, " RuuviTag(s), HTTP ", res.code);
+    },
   );
-  tagCache = {};
 }
 
-// Start lightweight listening mode (0% CPU overhead)
-BLE.Scanner.Subscribe(scanCb);
-Timer.set(CONFIG.sendIntervalMs, true, sendData);
-print("Ruuvi Gateway Simulator started!");
+function init() {
+  // Subscribing alone delivers nothing: a scan has to be running.
+  // Reuse the device's own scanner if one is active, otherwise start a passive one.
+  if (!BLE.Scanner.isRunning()) {
+    let scanner = BLE.Scanner.Start({ duration_ms: BLE.Scanner.INFINITE_SCAN, active: false });
+    if (!scanner) {
+      print("Could not start the BLE scanner. Is Bluetooth enabled in Settings?");
+      return;
+    }
+  }
+  BLE.Scanner.Subscribe(scanCb);
+  Timer.set(CONFIG.sendIntervalMs, true, sendData);
+  print("Ruuvi Gateway Simulator started");
+}
+
+init();
 ```
 </details>
 
 #### Notes
-- This script uses a passive `Subscribe` method instead of starting a new scanner, completely eliminating Shelly CPU throttling issues.
+- The script reuses the Shelly's own BLE scanner when one is already running (e.g. the Bluetooth gateway is on) and otherwise starts a passive scan. Subscribing without a running scan never delivers any results.
+- Only Ruuvi manufacturer data is forwarded, as `99 04 ...` hex, the same bytes the plugin sees over local Bluetooth.
+- The Shelly script console shows `Sent N RuuviTag(s), HTTP 200` every interval when everything works. If the POST fails, the error code is printed there.
 - The script automatically filters and forwards all detected RuuviTags.
 - Multiple Shelly devices can be used simultaneously for better coverage.
 
@@ -233,72 +264,103 @@ Esimerkkejä:
 // ====================================================================
 const CONFIG = {
   // TÄRKEÄÄ: Vaihda tähän Homebridge-palvelimesi IP-osoite ja Webhook-portti.
-  // HUOM: Tämä EI ole Homebridgen käyttöliittymän portti (esim. 8581).
+  // HUOM: Tämä EI ole Homebridgen käyttöliittymän portti (esim. 8581),
+  // vaan tämän liitännäisen asetuksissa määritetty "Webhook Port".
   // Muoto: "http://[HOMEBRIDGE_IP]:[WEBHOOK_PORT]"
-  webhookUrl: "http://192.168.1.100:7777", 
-  
+  webhookUrl: "http://192.168.1.100:8080",
+
   // Kuinka usein data lähetetään Homebridgeen (millisekunteina). 10000 = 10 sekuntia.
-  sendIntervalMs: 10000 
+  sendIntervalMs: 10000,
 };
 // ====================================================================
 
 let tagCache = {};
 
-// Nopea hex-käännös
+// Tavujono heksamerkkijonoksi
 function b2h(data) {
   let res = "";
   for (let i = 0; i < data.length; i++) {
     let hex = data.charCodeAt(i).toString(16);
-    if (hex.length === 1) hex = "0" + hex;
-    res += hex.toUpperCase();
+    if (hex.length === 1) {
+      hex = "0" + hex;
+    }
+    res += hex;
   }
-  return res;
+  return res.toUpperCase();
 }
 
 // Skannerin kuuntelija
 function scanCb(event, result) {
-  if (event !== BLE.Scanner.SCAN_RESULT || !result.advData) return;
-
-  let hexData = b2h(result.advData).toUpperCase();
-
-  // Pomminvarma haku: Etsitään Ruuvin sormenjälki suoraan raakadatasta
-  if (hexData.indexOf("FF9904") !== -1 || hexData.indexOf("9904") !== -1) {
-    let mac = result.addr.toUpperCase();
-    tagCache[mac] = {
-      "rssi": result.rssi,
-      "data": hexData
-    };
-    print("-> Poimittiin RuuviTag: ", mac, " | RSSI: ", result.rssi);
+  if (event !== BLE.Scanner.SCAN_RESULT || !result.advData) {
+    return;
   }
+
+  // Vain valmistajakohtainen data. Ruuvin valmistajatunnus 0x0499 lähetetään
+  // little-endian-muodossa, joten data alkaa tavuilla 99 04.
+  let mfd = BLE.GAP.ParseManufacturerData(result.advData);
+  if (typeof mfd !== "string" || mfd.length < 3) {
+    return;
+  }
+  if (mfd.charCodeAt(0) !== 0x99 || mfd.charCodeAt(1) !== 0x04) {
+    return;
+  }
+
+  // Shelly voi ilmoittaa osoitteen muodossa "aa:bb:cc:dd:ee:ff 1" (osoite + tyyppi).
+  // Otetaan vain osoite, jotta se vastaa Homebridgeen määritettyä MAC-osoitetta.
+  let mac = result.addr.slice(0, 17).toUpperCase();
+  tagCache[mac] = {
+    "rssi": result.rssi,
+    "data": b2h(mfd),
+  };
 }
 
 // Lähetysfunktio
 function sendData() {
   let tagKeys = Object.keys(tagCache);
   if (tagKeys.length === 0) {
-    print("10 sekuntia kulunut. Odotetaan Ruuvien lähetyksiä...");
+    print("Ruuveja ei kuultu viime jaksolla. Odotetaan...");
     return;
   }
 
   let payload = { "data": { "tags": tagCache } };
-  print("Lähetetään HTTP POST: " + tagKeys.length + " RuuviTagia...");
+  tagCache = {};
 
   Shelly.call(
-    "HTTP.POST", 
-    { url: CONFIG.webhookUrl, body: JSON.stringify(payload), headers: { "Content-Type": "application/json" } }
+    "HTTP.POST",
+    { url: CONFIG.webhookUrl, body: JSON.stringify(payload), content_type: "application/json", timeout: 5 },
+    function (res, errCode, errMsg) {
+      if (errCode !== 0) {
+        print("Webhook POST epäonnistui: ", errCode, " ", errMsg);
+        return;
+      }
+      print("Lähetettiin ", tagKeys.length, " RuuviTagia, HTTP ", res.code);
+    },
   );
-  tagCache = {};
 }
 
-// Käynnistetään erittäin kevyt kuuntelutila (0% CPU-rasitus)
-BLE.Scanner.Subscribe(scanCb);
-Timer.set(CONFIG.sendIntervalMs, true, sendData);
-print("Ruuvi Gateway -simulaattori käynnistetty!");
+function init() {
+  // Pelkkä Subscribe ei tuota mitään: skannauksen on oltava käynnissä.
+  // Käytetään laitteen omaa skanneria, jos se on päällä, muuten käynnistetään passiivinen skannaus.
+  if (!BLE.Scanner.isRunning()) {
+    let scanner = BLE.Scanner.Start({ duration_ms: BLE.Scanner.INFINITE_SCAN, active: false });
+    if (!scanner) {
+      print("BLE-skanneria ei voitu käynnistää. Onko Bluetooth päällä asetuksissa?");
+      return;
+    }
+  }
+  BLE.Scanner.Subscribe(scanCb);
+  Timer.set(CONFIG.sendIntervalMs, true, sendData);
+  print("Ruuvi Gateway -simulaattori käynnistetty");
+}
+
+init();
 ```
 </details>
 
 #### Huomioita
-- Skripti käyttää passiivista `Subscribe`-metodia kokonaisen uuden skannerin käynnistämisen sijaan. Tämä poistaa Shellyn prosessorin ylikuumenemis- ja kaatumisongelmat täysin.
+- Skripti käyttää Shellyn omaa BLE-skanneria, jos se on jo käynnissä (esim. Bluetooth gateway päällä), ja käynnistää muuten passiivisen skannauksen. Pelkkä Subscribe ilman käynnissä olevaa skannausta ei tuota tuloksia.
+- Eteenpäin välitetään vain Ruuvin valmistajakohtainen data heksamuodossa `99 04 ...`, eli samat tavut, jotka liitännäinen näkee paikallisen Bluetoothin kautta.
+- Shellyn skriptikonsoli näyttää `Lähetettiin N RuuviTagia, HTTP 200` joka jaksolla, kun kaikki toimii. Jos lähetys epäonnistuu, virhekoodi tulostuu sinne.
 - Skripti välittää automaattisesti kaikki löytämänsä RuuviTagit.
 - Voit käyttää useita Shelly-laitteita samanaikaisesti parantaaksesi Bluetooth-kattavuutta kotonasi.
 ```
